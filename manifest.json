@@ -1,0 +1,10 @@
+{
+  "id": "spindeck",
+  "name": "SpinDeck",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "A local music library and listening journal. Find albums, track spins, challenges, and ratings, and keep ordinary Markdown notes.",
+  "author": "fjordor-dev",
+  "authorUrl": "https://github.com/fjordor-dev",
+  "isDesktopOnly": false
+}
