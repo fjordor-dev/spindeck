@@ -1,37 +1,57 @@
-# SpinDeck
+# SpinDeck for Obsidian
 
-A local-first visual music library and listening journal for Obsidian. Browse large album collections with fast pagination, track spins and ratings, follow listening lists and challenges, and keep everything stored as clean, portable Markdown notes.
+**SpinDeck** is a visual music library, album tracker, and listening log for Obsidian. Manage your vinyl, CD, digital, and bootleg collections directly from plain Markdown notes in your vault ? with local cover storage, listening goals, lists & challenges, and fast metadata tools.
+
+![SpinDeck Library Overview](https://raw.githubusercontent.com/fjordor-dev/spindeck/main/assets/library-overview.png)
 
 ## Features
 
-- **Visual Album Grid, List & Artist Views:** Browse square 1:1 album covers with lazy loading and pagination built for libraries with thousands of albums, switch to a compact list, or explore discographies by artist A–Z.
-- **Lists & Challenges:** Turn ordinary Markdown lists (such as top-album lists or personal listening challenges) into visual progress boards with next-up suggestions and synced ratings.
-- **Pick Random:** Filter by rating status, format, genre, or decade and pick a random album from your collection.
-- **Flexible Ratings & Listening Log:** Supports 1–5, 1–6, and 1–10 rating scales (with half-steps), spin tracking, annual listening goals, and optional Daily Note mirroring.
-- **Zero-Config Online Search & Preview:** Search albums via MusicBrainz, Cover Art Archive, and iTunes with no API key required, and preview or edit metadata and YAML before creating a note.
-- **Offline Covers & Full Offline Mode:** Download validated album covers locally into your vault, or turn off online search completely to work 100% offline.
-- **Custom Structure:** Supports both English and Swedish metadata schemas, custom filename templates (including artist subfolders), custom statuses, and custom formats.
+- **Visual Album Library:** Browse your collection in Grid, List, or Artist view with instant search and filters for **?? Favorites**, rating status, listening status, format, genre, and decade ? plus a one-click **? Reset filters** button.
+- **Listening Log & Goals:** Track your annual listening goal, log spins (`+1 Spin`), rate albums on your preferred scale, note favorite tracks, and record dated listening sessions.
+- **Sidebar Cover Picker & Bulk Fetch:** Pick from up to 6 album covers via iTunes and MusicBrainz, paste a custom image URL, or fetch missing covers across your entire library in one go. Covers can be saved locally in your vault.
+- **Complete & Edit Metadata:** Edit year, genres, track/disc count, and label/source directly in the sidebar ? ideal for bootlegs and incomplete imports ? or safely fill empty fields online without overwriting your existing notes.
+- **Find Album:** Search iTunes (fast & HD covers) or MusicBrainz (deep catalog & record labels), preview results, and add new album notes in seconds ? or create entries manually.
+- **Lists & Challenges:** Track curated listening lists and challenges (such as Top 100 albums) directly alongside your library.
+- **Local-First & Bilingual YAML:** Works seamlessly with standard Markdown notes and supports both English and Swedish frontmatter keys.
+
+## Screenshots
+
+### Cover Picker & Metadata Editor
+Fetch or swap album covers directly from the sidebar and edit metadata without opening the note.
+
+![SpinDeck Cover Picker](https://raw.githubusercontent.com/fjordor-dev/spindeck/main/assets/cover-picker.png)
+
+### Find Album (iTunes & MusicBrainz)
+Search online catalogs for fast cover art, track counts, and record labels, or create custom entries manually.
+
+![SpinDeck Find Album](https://raw.githubusercontent.com/fjordor-dev/spindeck/main/assets/find-album.png)
+
+### Lists & Challenges
+Keep track of listening challenges, ranked lists, and progress across your collection.
+
+![SpinDeck Lists & Challenges](https://raw.githubusercontent.com/fjordor-dev/spindeck/main/assets/lists-challenges.png)
 
 ## Installation
 
+### From Obsidian Community Plugins
+1. Open **Settings ? Community plugins** in Obsidian.
+2. Click **Browse** and search for **SpinDeck**.
+3. Click **Install**, then **Enable**.
+
 ### Manual Installation
-1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](../../releases).
-2. Create a folder at `<your-vault>/.obsidian/plugins/spindeck/`.
-3. Copy the three files into that folder.
-4. Reload Obsidian and enable **SpinDeck** under **Settings -> Community plugins**.
+1. Download `main.js`, `manifest.json`, and `styles.css` from the latest [GitHub Release](https://github.com/fjordor-dev/spindeck/releases).
+2. Copy them into `<your-vault>/.obsidian/plugins/spindeck/`.
+3. Reload Obsidian and enable **SpinDeck** under **Settings ? Community plugins**.
 
-## Privacy & Networking
+## Configuration
 
-SpinDeck is local-first and sends **no vault contents, personal notes, ratings, listening logs, or telemetry** to any external service. Online lookups are strictly user-initiated and can be disabled in settings.
+Open **Settings ? SpinDeck** to customize:
+- **Albums folder:** Where SpinDeck reads and creates album notes.
+- **Covers folder & local storage:** Automatically download and store album art locally in your vault.
+- **Rating scale & listening goal:** Tailor your rating system and yearly album target.
+- **Online search:** Toggle iTunes / MusicBrainz lookups on or off.
 
-| Destination | Purpose |
-| --- | --- |
-| `musicbrainz.org` | User-initiated album and artist metadata searches |
-| `coverartarchive.org` | Cover previews and optional local cover downloads |
-| `itunes.apple.com` | Fast album search and high-resolution cover artwork |
-
-## License & Attribution
-
-Released under the [MIT License](LICENSE).
-
-SpinDeck is an independent community plugin and is not affiliated with Obsidian, MusicBrainz, or Apple/iTunes. Album metadata and cover artwork belong to their respective rights holders.
+## Part of the Deck Trio
+- **[ReadDeck](https://github.com/fjordor-dev/readdeck)** ? Book library & reading tracker
+- **[WatchDeck](https://github.com/fjordor-dev/watchdeck)** ? Movie & TV tracker
+- **[SpinDeck](https://github.com/fjordor-dev/spindeck)** ? Music album library & listening log
