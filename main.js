@@ -261,6 +261,7 @@ class SpinDeckPlugin extends Plugin {
       const lastPlayed = extractDateFromText(fm.senast_spelad ?? fm.last_played ?? fm.lyssnad ?? fm.listened_date ?? "");
       const favTracks = String(fm["favoritspår"] ?? fm.favorite_tracks ?? "").trim();
       const coverRaw = String(fm.cover || fm.omslag || "").trim();
+      const favorite = fm.favorite === true || fm.favorit === true || String(fm.favorite ?? fm.favorit ?? "").toLowerCase() === "true";
 
       albums.push({
         file,
@@ -281,7 +282,8 @@ class SpinDeckPlugin extends Plugin {
         spins,
         lastPlayed,
         favTracks,
-        coverRaw
+        coverRaw,
+        favorite
       });
     }
 
@@ -555,6 +557,37 @@ class SpinDeckPlugin extends Plugin {
         const key = ("favorite_tracks" in fm && !("favoritspår" in fm)) ? "favorite_tracks" : (hasSv ? "favoritspår" : "favorite_tracks");
         fm[key] = updates.favTracks || "";
       }
+      if ("cover" in updates) {
+        const key = ("omslag" in fm && !("cover" in fm)) ? "omslag" : "cover";
+        fm[key] = updates.cover || "";
+      }
+      if ("favorite" in updates) {
+        const key = ("favorite" in fm && !("favorit" in fm)) ? "favorite" : (hasSv ? "favorit" : "favorite");
+        fm[key] = Boolean(updates.favorite);
+      }
+      if ("year" in updates) {
+        const key = ("year" in fm && !("år" in fm)) ? "year" : (hasSv ? "år" : "year");
+        const yNum = parseInt(updates.year, 10);
+        fm[key] = isNaN(yNum) ? null : yNum;
+      }
+      if ("genres" in updates) {
+        const list = Array.isArray(updates.genres) ? updates.genres : parseGenres(updates.genres);
+        fm.genre = list.length ? list : "";
+      }
+      if ("tracks" in updates) {
+        const key = ("tracks" in fm && !("spårantal" in fm)) ? "tracks" : (hasSv ? "spårantal" : "tracks");
+        const tNum = parseInt(updates.tracks, 10);
+        fm[key] = isNaN(tNum) ? "" : tNum;
+      }
+      if ("discs" in updates) {
+        const key = ("discs" in fm && !("skivor" in fm)) ? "discs" : (hasSv ? "skivor" : "discs");
+        const dNum = parseInt(updates.discs, 10);
+        fm[key] = isNaN(dNum) ? "" : dNum;
+      }
+      if ("label" in updates) {
+        const key = ("label" in fm && !("skivbolag" in fm)) ? "label" : (hasSv ? "skivbolag" : "label");
+        fm[key] = String(updates.label || "").trim();
+      }
     });
   }
 
@@ -663,7 +696,7 @@ class SpinDeckPlugin extends Plugin {
     }
   }
 
-  async downloadCoverLocally(url, artist, album) {
+  async downloadCoverLocally(url, artist, album, overwrite = false) {
     if (!url) return "";
     try {
       const res = await requestUrl({ url, method: "GET" });
@@ -679,14 +712,55 @@ class SpinDeckPlugin extends Plugin {
       await ensureVaultFolder(this.app, folder);
       const fname = `${sanitizeFilename(artist)} - ${sanitizeFilename(album)}.${ext}`;
       const fullPath = `${folder}/${fname}`;
-      if (!this.app.vault.getAbstractFileByPath(fullPath)) {
+      const existing = this.app.vault.getAbstractFileByPath(fullPath);
+      if (!existing) {
         await this.app.vault.createBinary(fullPath, res.arrayBuffer);
+      } else if (overwrite && existing instanceof TFile) {
+        await this.app.vault.modifyBinary(existing, res.arrayBuffer);
       }
       return `[[${fname}]]`;
     } catch (e) {
       console.error("SpinDeck: cover download failed:", e);
       return "";
     }
+  }
+
+  async setAlbumCoverFromUrl(album, url, overwrite = true) {
+    const cleanUrl = String(url || "").trim();
+    if (!cleanUrl) return "";
+    let coverVal = cleanUrl;
+    if (this.settings.saveCoversLocally && /^https?:\/\//i.test(cleanUrl)) {
+      const localLink = await this.downloadCoverLocally(cleanUrl, album.artist, album.album, overwrite);
+      if (!localLink) return "";
+      coverVal = localLink;
+    }
+    await this.updateAlbumFields(album, { cover: coverVal });
+    album.coverRaw = coverVal;
+    return coverVal;
+  }
+
+  async searchCoverCandidates(query, limit = 6) {
+    const q = String(query || "").trim();
+    if (!q) return [];
+    const out = [];
+    const seen = new Set();
+    const pushUnique = (items) => {
+      for (const r of items) {
+        if (!r.coverUrl || seen.has(r.coverUrl)) continue;
+        seen.add(r.coverUrl);
+        out.push(r);
+        if (out.length >= limit) break;
+      }
+    };
+    try {
+      pushUnique(await this.searchItunes(q));
+    } catch (e) {}
+    if (out.length < limit) {
+      try {
+        pushUnique(await this.searchMusicBrainz(q));
+      } catch (e) {}
+    }
+    return out;
   }
 
   buildAlbumNoteContent(item, coverVal) {
@@ -895,6 +969,13 @@ class SpinDeckView extends ItemView {
     this._metaRefreshTimer = null;
     this.resultsHost = null;
     this.listResultsHost = null;
+    this.coverPickerOpen = false;
+    this.coverPickerLoading = false;
+    this.coverPickerResults = [];
+    this.coverPickerQuery = "";
+    this.coverPickerForPath = null;
+    this.bulkFetchingCovers = false;
+    this.bulkStopRequested = false;
   }
 
   getViewType() { return VIEW_TYPE_SPINDECK; }
@@ -1046,9 +1127,10 @@ class SpinDeckView extends ItemView {
 
     const filtered = albums.filter(a => {
       if (this.selectedArtist && a.artist.toLowerCase() !== this.selectedArtist.toLowerCase()) return false;
+      if (this.filterPill === "favorites" && !a.favorite) return false;
       if (this.filterPill === "rated" && !(a.rating && a.rating > 0)) return false;
       if (this.filterPill === "unrated" && (a.rating && a.rating > 0)) return false;
-      if (this.filterPill !== "all" && this.filterPill !== "rated" && this.filterPill !== "unrated") {
+      if (this.filterPill !== "all" && this.filterPill !== "favorites" && this.filterPill !== "rated" && this.filterPill !== "unrated") {
         if (a.statusKey !== this.filterPill) return false;
       }
       if (this.selectedFormat !== "all" && a.format.toLowerCase() !== this.selectedFormat.toLowerCase()) return false;
@@ -1093,6 +1175,24 @@ class SpinDeckView extends ItemView {
       new Notice(`🎲 ${pick.artist} – ${pick.album}`);
       this.render();
     };
+
+    const missingCovers = albums.filter(a => !this.plugin.resolveCoverSrc(a.coverRaw, a.path));
+    if (this.plugin.settings.onlineSearchEnabled !== false && (missingCovers.length > 0 || this.bulkFetchingCovers)) {
+      const bulkBtn = actions.createEl("button", {
+        cls: `sd-btn ${this.bulkFetchingCovers ? "sd-btn-active" : ""}`,
+        text: this.bulkFetchingCovers
+          ? "⏹ Stop cover fetch"
+          : `🖼️ Fetch missing covers (${missingCovers.length})`
+      });
+      bulkBtn.onclick = () => {
+        if (this.bulkFetchingCovers) {
+          this.bulkStopRequested = true;
+          new Notice("Stopping cover fetch after current album...");
+        } else {
+          this.runBulkFetchCovers(missingCovers);
+        }
+      };
+    }
 
     const addBtn = actions.createEl("button", { cls: "sd-btn sd-btn-accent", text: "+ Add album" });
     addBtn.onclick = () => {
@@ -1169,8 +1269,10 @@ class SpinDeckView extends ItemView {
 
     // Filter pills
     const pills = main.createDiv({ cls: "sd-pills" });
+    const favCount = albums.filter(a => a.favorite).length;
     const countMap = {
       all: albums.length,
+      favorites: favCount,
       rated: ratedCount,
       unrated: albums.length - ratedCount
     };
@@ -1178,6 +1280,7 @@ class SpinDeckView extends ItemView {
 
     const pillDefs = [
       ["all", `All ${countMap.all}`],
+      ["favorites", `❤️ Favorites ${countMap.favorites}`],
       ["rated", `★ Rated ${countMap.rated}`],
       ["unrated", `Unrated ${countMap.unrated}`],
       ...STATUS_DEFS.map(s => [s.key, `${s.en} ${countMap[s.key]}`])
@@ -1222,7 +1325,31 @@ class SpinDeckView extends ItemView {
       const o = decSel.createEl("option", { value: d, text: d });
       if (this.selectedDecade === d) o.selected = true;
     }
-    decSel.onchange = (e) => { this.selectedDecade = e.target.value; this.visibleCount = this.plugin.settings.pageSize || 60; this.renderLibraryResults(); };
+    decSel.onchange = (e) => { this.selectedDecade = e.target.value; this.visibleCount = this.plugin.settings.pageSize || 60; this.render(); };
+
+    const hasActiveFilters = Boolean(
+      this.searchQuery.trim() ||
+      this.filterPill !== "all" ||
+      this.selectedFormat !== "all" ||
+      this.selectedGenre !== "all" ||
+      this.selectedDecade !== "all" ||
+      this.selectedArtist ||
+      this.artistLetter !== "ALL"
+    );
+    if (hasActiveFilters) {
+      const resetBtn = subControls.createEl("button", { cls: "sd-btn", text: "↺ Reset filters" });
+      resetBtn.onclick = () => {
+        this.searchQuery = "";
+        this.filterPill = "all";
+        this.selectedFormat = "all";
+        this.selectedGenre = "all";
+        this.selectedDecade = "all";
+        this.selectedArtist = null;
+        this.artistLetter = "ALL";
+        this.visibleCount = this.plugin.settings.pageSize || 60;
+        this.render();
+      };
+    }
 
     // Dedicated results host (updating this NEVER destroys the search input!)
     this.resultsHost = main.createDiv();
@@ -1275,6 +1402,7 @@ class SpinDeckView extends ItemView {
         info.createDiv({ cls: "sd-artist-meta", text: [a.year, a.genres[0], a.format].filter(Boolean).join(" • ") });
 
         const right = row.createDiv({ cls: "sd-list-right" });
+        if (a.favorite) right.createSpan({ text: "❤️" });
         if (a.rating) right.createSpan({ text: `★ ${formatRating(a.rating, scale)}` });
         if (a.spins > 0) right.createSpan({ cls: "sd-artist-meta", text: `${a.spins} spins` });
 
@@ -1292,6 +1420,7 @@ class SpinDeckView extends ItemView {
           cov.createDiv({ cls: "sd-cover-placeholder", text: `💿\n${a.album}` });
         }
         if (a.format) cov.createSpan({ cls: "sd-badge-top", text: a.format });
+        if (a.favorite) cov.createSpan({ cls: "sd-badge-fav", text: "❤️" });
         if (a.rating) cov.createSpan({ cls: "sd-badge-rating", text: `★ ${formatRating(a.rating, scale)}` });
 
         card.createDiv({ cls: "sd-card-title", text: a.album });
@@ -1584,7 +1713,71 @@ class SpinDeckView extends ItemView {
     }
   }
 
+  async runSidebarCoverSearch() {
+    const q = (this.coverPickerQuery || "").trim();
+    if (!q) return;
+    this.coverPickerLoading = true;
+    this.render();
+    try {
+      this.coverPickerResults = await this.plugin.searchCoverCandidates(q, 6);
+    } catch (e) {
+      console.error("SpinDeck cover search failed:", e);
+      this.coverPickerResults = [];
+    }
+    this.coverPickerLoading = false;
+    this.render();
+  }
+
+  async runBulkFetchCovers(targets) {
+    if (!targets.length || this.bulkFetchingCovers) return;
+    this.bulkFetchingCovers = true;
+    this.bulkStopRequested = false;
+    this.render();
+
+    new Notice(`Fetching covers for ${targets.length} album${targets.length === 1 ? "" : "s"}...`);
+    let updated = 0;
+    let skipped = 0;
+
+    for (let i = 0; i < targets.length; i++) {
+      if (this.bulkStopRequested || !this.containerEl?.isConnected) break;
+      const a = targets[i];
+      try {
+        const query = `${a.artist} ${a.album}`.trim();
+        const candidates = await this.plugin.searchCoverCandidates(query, 3);
+        const aLow = a.album.toLowerCase();
+        const best = candidates.find(c => (c.album || "").toLowerCase().includes(aLow)) || candidates[0];
+        if (best && best.coverUrl) {
+          const saved = await this.plugin.setAlbumCoverFromUrl(a, best.coverUrl, false);
+          if (saved) updated++;
+          else skipped++;
+        } else {
+          skipped++;
+        }
+      } catch (e) {
+        skipped++;
+      }
+
+      if ((i + 1) % 5 === 0) {
+        new Notice(`Cover fetch: ${i + 1}/${targets.length} checked (${updated} saved)`);
+      }
+      await new Promise(r => setTimeout(r, 350));
+    }
+
+    this.bulkFetchingCovers = false;
+    const stopped = this.bulkStopRequested;
+    this.bulkStopRequested = false;
+    this.invalidateCache(false);
+    this.render();
+    new Notice(`${stopped ? "Stopped. " : ""}Saved ${updated} cover${updated === 1 ? "" : "s"} (${skipped} not found).`);
+  }
+
   renderAlbumSidebar(workspace, album, listCtx) {
+    if (album && this.coverPickerForPath !== album.path) {
+      this.coverPickerForPath = album.path;
+      this.coverPickerOpen = false;
+      this.coverPickerResults = [];
+      this.coverPickerQuery = `${album.artist} ${album.album}`.trim();
+    }
     const side = workspace.createDiv({ cls: "sd-sidebar" });
     const scale = this.plugin.settings.ratingScale || 6;
 
@@ -1612,6 +1805,19 @@ class SpinDeckView extends ItemView {
       const openBtn = sideActions.createEl("button", { cls: "sd-btn", text: "📄 Open note" });
       openBtn.onclick = () => this.app.workspace.getLeaf(false).openFile(album.file);
 
+      const favBtn = sideActions.createEl("button", {
+        cls: `sd-btn ${album.favorite ? "sd-btn-active" : ""}`,
+        text: album.favorite ? "❤️ Favorite" : "🤍 Favorite"
+      });
+      favBtn.onclick = async () => {
+        const nextFav = !album.favorite;
+        await this.plugin.updateAlbumFields(album, { favorite: nextFav });
+        album.favorite = nextFav;
+        this.invalidateCache(false);
+        new Notice(nextFav ? `Added "${album.album}" to Favorites` : `Removed "${album.album}" from Favorites`);
+        this.render();
+      };
+
       const spinBtn = sideActions.createEl("button", { cls: "sd-btn", text: `+1 Spin (${album.spins || 0})` });
       spinBtn.onclick = async () => {
         const nextSpins = (album.spins || 0) + 1;
@@ -1620,6 +1826,22 @@ class SpinDeckView extends ItemView {
         new Notice(`Logged spin #${nextSpins} for ${album.album}`);
         this.render();
       };
+
+      if (this.plugin.settings.onlineSearchEnabled !== false) {
+        const covBtn = sideActions.createEl("button", {
+          cls: `sd-btn ${this.coverPickerOpen ? "sd-btn-active" : ""}`,
+          text: covSrc ? "🖼️ Change cover" : "🖼️ Fetch cover"
+        });
+        covBtn.onclick = async () => {
+          this.coverPickerOpen = !this.coverPickerOpen;
+          if (this.coverPickerOpen && !this.coverPickerResults.length) {
+            this.coverPickerQuery = `${album.artist} ${album.album}`.trim();
+            await this.runSidebarCoverSearch();
+          } else {
+            this.render();
+          }
+        };
+      }
     } else if (listCtx) {
       const createBtn = sideActions.createEl("button", { cls: "sd-btn sd-btn-accent", text: "+ Create album note" });
       createBtn.onclick = () => {
@@ -1647,6 +1869,69 @@ class SpinDeckView extends ItemView {
         this.activeTab = "find";
         this.selectedListEntry = null;
         this.render();
+      };
+    }
+
+    if (album && this.coverPickerOpen) {
+      const picker = side.createDiv({ cls: "sd-cover-picker" });
+      const searchRow = picker.createDiv({ cls: "sd-cover-picker-row" });
+      const qInp = searchRow.createEl("input", {
+        attr: { type: "text", placeholder: "Artist & album...", value: this.coverPickerQuery }
+      });
+      qInp.oninput = (e) => { this.coverPickerQuery = e.target.value; };
+      qInp.onkeydown = (e) => { if (e.key === "Enter") this.runSidebarCoverSearch(); };
+      const qBtn = searchRow.createEl("button", { cls: "sd-btn sd-btn-accent", text: this.coverPickerLoading ? "..." : "Search" });
+      qBtn.onclick = () => this.runSidebarCoverSearch();
+
+      if (this.coverPickerLoading) {
+        picker.createDiv({ cls: "sd-goal-stats", text: "Searching covers..." });
+      } else if (this.coverPickerResults.length) {
+        const cGrid = picker.createDiv({ cls: "sd-cover-picker-grid" });
+        for (const r of this.coverPickerResults) {
+          const choice = cGrid.createEl("button", { cls: "sd-cover-choice", attr: { type: "button", title: `${r.artist} — ${r.album} (${r.source})` } });
+          const img = choice.createEl("img", { attr: { src: r.coverUrl, loading: "lazy" } });
+          img.onerror = () => { choice.remove(); };
+          choice.createSpan({ text: r.album || r.source });
+          choice.onclick = async () => {
+            choice.disabled = true;
+            const saved = await this.plugin.setAlbumCoverFromUrl(album, r.coverUrl, true);
+            if (saved) {
+              this.coverPickerOpen = false;
+              new Notice(`Updated cover for "${album.album}"`);
+              this.invalidateCache(false);
+              this.render();
+              setTimeout(() => this.invalidateCache(true), 250);
+            } else {
+              choice.disabled = false;
+              new Notice("Could not download that cover. Try another one.");
+            }
+          };
+        }
+      } else {
+        picker.createDiv({ cls: "sd-goal-stats", text: "No covers found. Try shortening the search query or paste an image URL below." });
+      }
+
+      const urlRow = picker.createDiv({ cls: "sd-cover-picker-row" });
+      const urlInp = urlRow.createEl("input", { attr: { type: "url", placeholder: "Or paste image URL (https://...)" } });
+      const urlBtn = urlRow.createEl("button", { cls: "sd-btn", text: "Use URL" });
+      urlBtn.onclick = async () => {
+        const u = urlInp.value.trim();
+        if (!/^https?:\/\//i.test(u)) {
+          new Notice("Please enter a valid http(s) image URL.");
+          return;
+        }
+        urlBtn.disabled = true;
+        const saved = await this.plugin.setAlbumCoverFromUrl(album, u, true);
+        if (saved) {
+          this.coverPickerOpen = false;
+          new Notice(`Updated cover for "${album.album}"`);
+          this.invalidateCache(false);
+          this.render();
+          setTimeout(() => this.invalidateCache(true), 250);
+        } else {
+          urlBtn.disabled = false;
+          new Notice("Could not download cover from that URL.");
+        }
       };
     }
 
@@ -1721,6 +2006,83 @@ class SpinDeckView extends ItemView {
         await this.plugin.updateAlbumFields(album, { favTracks: e.target.value.trim() });
         this.invalidateCache(false);
       };
+
+      // Complete / Edit metadata (great for bootlegs & incomplete imports)
+      const metaDetails = side.createEl("details", { cls: "sd-meta-editor" });
+      metaDetails.createEl("summary", { text: "✏️ Complete / Edit metadata" });
+      const metaBody = metaDetails.createDiv({ cls: "sd-meta-editor-body" });
+      const mGrid = metaBody.createDiv({ cls: "sd-field-grid" });
+
+      const yF = mGrid.createDiv({ cls: "sd-field" });
+      yF.createEl("label", { text: "Year" });
+      const yInp = yF.createEl("input", { attr: { type: "number", placeholder: "e.g. 1973", value: album.year ?? "" } });
+
+      const gF = mGrid.createDiv({ cls: "sd-field" });
+      gF.createEl("label", { text: "Genre(s)" });
+      const gInp = gF.createEl("input", { attr: { type: "text", placeholder: "Rock, Live, Bootleg", value: album.genres.join(", ") } });
+
+      const tF = mGrid.createDiv({ cls: "sd-field" });
+      tF.createEl("label", { text: "Tracks" });
+      const tInp = tF.createEl("input", { attr: { type: "number", placeholder: "e.g. 12", value: album.tracks ?? "" } });
+
+      const dF = mGrid.createDiv({ cls: "sd-field" });
+      dF.createEl("label", { text: "Discs" });
+      const dInp = dF.createEl("input", { attr: { type: "number", placeholder: "1", value: album.discs ?? "" } });
+
+      const lblF = metaBody.createDiv({ cls: "sd-field" });
+      lblF.createEl("label", { text: "Label / Source" });
+      const lblInp = lblF.createEl("input", { attr: { type: "text", placeholder: "Record label, Soundboard, Audience...", value: album.label || "" } });
+
+      const mBtns = metaBody.createDiv({ cls: "sd-side-actions" });
+      const saveMetaBtn = mBtns.createEl("button", { cls: "sd-btn sd-btn-accent", text: "💾 Save metadata" });
+      saveMetaBtn.onclick = async () => {
+        await this.plugin.updateAlbumFields(album, {
+          year: yInp.value.trim(),
+          genres: gInp.value.trim(),
+          tracks: tInp.value.trim(),
+          discs: dInp.value.trim(),
+          label: lblInp.value.trim()
+        });
+        this.invalidateCache(false);
+        new Notice(`Saved metadata for "${album.album}"`);
+        this.render();
+      };
+
+      if (this.plugin.settings.onlineSearchEnabled !== false) {
+        const autoMetaBtn = mBtns.createEl("button", { cls: "sd-btn", text: "✨ Fill missing online" });
+        autoMetaBtn.onclick = async () => {
+          autoMetaBtn.disabled = true;
+          autoMetaBtn.setText("Searching...");
+          try {
+            const cands = await this.plugin.searchCoverCandidates(`${album.artist} ${album.album}`, 3);
+            const aLow = album.album.toLowerCase();
+            const best = cands.find(c => (c.album || "").toLowerCase().includes(aLow)) || cands[0];
+            if (!best) {
+              new Notice("No online match found — fill in fields manually above.");
+            } else {
+              const patch = {};
+              if (!album.year && best.year) patch.year = best.year;
+              if (!album.genres.length && best.genre) patch.genres = best.genre;
+              if (!album.tracks && best.tracks) patch.tracks = best.tracks;
+              if (!album.discs && best.discs) patch.discs = best.discs;
+              if (!album.label && best.label) patch.label = best.label;
+              if (Object.keys(patch).length) {
+                await this.plugin.updateAlbumFields(album, patch);
+                this.invalidateCache(false);
+                new Notice(`Filled ${Object.keys(patch).length} missing field(s) for "${album.album}"`);
+                this.render();
+                return;
+              } else {
+                new Notice("No empty metadata fields to fill.");
+              }
+            }
+          } catch (e) {
+            new Notice("Online lookup failed.");
+          }
+          autoMetaBtn.disabled = false;
+          autoMetaBtn.setText("✨ Fill missing online");
+        };
+      }
     }
 
     // Listening Log / List Rating Box
