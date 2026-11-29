@@ -176,18 +176,18 @@ body.is-mobile .sd-root select {
 }
 
 /* Cover Picker in Sidebar */
-.sd-cover-picker { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-sizing: border-box; width: 100%; overflow: hidden; }
+.sd-cover-picker { flex-shrink: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 8px; background: var(--background-primary); border: 1px solid var(--background-modifier-border); box-sizing: border-box; width: 100%; overflow: hidden; }
 .sd-cover-picker-row { display: flex; gap: 6px; align-items: center; width: 100%; }
 .sd-cover-picker-row input { flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); color: var(--text-normal); font-size: 0.84em; }
 .sd-cover-picker-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; }
-.workspace-leaf-content .sd-cover-picker button.sd-cover-choice { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 4px; width: 100%; min-width: 0; height: auto; min-height: 0; overflow: hidden; box-sizing: border-box; white-space: normal; box-shadow: none; border-radius: 7px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); cursor: pointer; text-align: left; }
-.workspace-leaf-content .sd-cover-picker button.sd-cover-choice:hover { border-color: var(--interactive-accent); }
-.workspace-leaf-content .sd-cover-picker button.sd-cover-choice img { width: 100%; max-width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 4px; display: block; flex-shrink: 0; }
-.workspace-leaf-content .sd-cover-picker button.sd-cover-choice span { display: block; width: 100%; font-size: 0.72em; line-height: 1.25; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.workspace-leaf-content .sd-cover-picker .sd-cover-choice { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; padding: 4px; width: 100%; min-width: 0; height: auto; min-height: 0; overflow: hidden; box-sizing: border-box; white-space: normal; box-shadow: none; border-radius: 7px; border: 1px solid var(--background-modifier-border); background: var(--background-secondary); cursor: pointer; text-align: left; }
+.workspace-leaf-content .sd-cover-picker .sd-cover-choice:hover { border-color: var(--interactive-accent); }
+.workspace-leaf-content .sd-cover-picker .sd-cover-choice img { width: 100%; max-width: 100%; height: auto; aspect-ratio: 1 / 1; object-fit: cover; border-radius: 4px; display: block; flex-shrink: 0; }
+.workspace-leaf-content .sd-cover-picker .sd-cover-choice span { display: block; width: 100%; font-size: 0.72em; line-height: 1.25; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Favorite Badge & Metadata Editor */
 .sd-badge-fav { position: absolute; top: 6px; right: 6px; padding: 2px 6px; border-radius: 5px; font-size: 0.74em; background: rgba(0, 0, 0, 0.75); line-height: 1.2; }
-.sd-meta-editor { border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); overflow: hidden; }
+.sd-meta-editor { flex-shrink: 0; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-primary); overflow: hidden; }
 .sd-meta-editor > summary { padding: 8px 10px; font-size: 0.84em; font-weight: 600; cursor: pointer; color: var(--text-muted); user-select: none; }
 .sd-meta-editor[open] > summary { border-bottom: 1px solid var(--background-modifier-border); color: var(--text-normal); }
 .sd-meta-editor-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }

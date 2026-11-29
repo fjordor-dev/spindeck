@@ -1888,7 +1888,7 @@ class SpinDeckView extends ItemView {
       } else if (this.coverPickerResults.length) {
         const cGrid = picker.createDiv({ cls: "sd-cover-picker-grid" });
         for (const r of this.coverPickerResults) {
-          const choice = cGrid.createEl("button", { cls: "sd-cover-choice", attr: { type: "button", title: `${r.artist} — ${r.album} (${r.source})` } });
+          const choice = cGrid.createDiv({ cls: "sd-cover-choice", attr: { role: "button", tabindex: "0", title: `${r.artist} — ${r.album} (${r.source})` } });
           const img = choice.createEl("img", { attr: { src: r.coverUrl, loading: "lazy" } });
           img.onerror = () => { choice.remove(); };
           choice.createSpan({ text: r.album || r.source });
