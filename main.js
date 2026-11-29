@@ -2046,7 +2046,7 @@ class SpinDeckSettingTab extends PluginSettingTab {
     this.addFolderSetting(core, {
       name: "Album notes folder (.md)",
       desc: "Vault folder containing your album notes (subfolders per artist are scanned automatically).",
-      placeholder: "50 Media/Musik/Album",
+      placeholder: "Albums",
       value: this.plugin.settings.albumsFolder,
       datalistId,
       onSave: async (v) => { this.plugin.settings.albumsFolder = v; await this.plugin.saveSettings(); }
@@ -2063,7 +2063,7 @@ class SpinDeckSettingTab extends PluginSettingTab {
       this.addFolderSetting(core, {
         name: "Local album covers folder",
         desc: "Vault folder where downloaded covers are stored.",
-        placeholder: "99 Obsidian/_Bilagor/01 Albumcovers",
+        placeholder: "Attachments/Covers",
         value: this.plugin.settings.coversFolder,
         datalistId,
         onSave: async (v) => { this.plugin.settings.coversFolder = v; await this.plugin.saveSettings(); }
@@ -2151,7 +2151,7 @@ class SpinDeckSettingTab extends PluginSettingTab {
       this.addFolderSetting(daily, {
         name: "Daily Notes root folder",
         desc: "Root folder containing your Daily Notes.",
-        placeholder: "20 Dagbok & Logg/Dagbok",
+        placeholder: "Daily Notes",
         value: this.plugin.settings.dailyNotesFolder,
         datalistId,
         onSave: async (v) => { this.plugin.settings.dailyNotesFolder = v; await this.plugin.saveSettings(); }
@@ -2171,7 +2171,7 @@ class SpinDeckSettingTab extends PluginSettingTab {
       if (this.plugin.settings.dailyNoteMirrorProperties !== false) {
         new Setting(daily)
           .setName("Albums property name")
-          .addText(t => t.setPlaceholder("lyssning").setValue(this.plugin.settings.dailyNoteAlbumsProp || "listening")
+          .addText(t => t.setPlaceholder("listening").setValue(this.plugin.settings.dailyNoteAlbumsProp || "listening")
             .onChange(async v => { this.plugin.settings.dailyNoteAlbumsProp = v.trim(); await this.plugin.saveSettings(); }));
       }
 
@@ -2184,7 +2184,7 @@ class SpinDeckSettingTab extends PluginSettingTab {
       if (this.plugin.settings.dailyNoteMirrorBody !== false) {
         new Setting(daily)
           .setName("Daily Note heading (Optional)")
-          .addText(t => t.setPlaceholder("## 🎧 Lyssning").setValue(this.plugin.settings.dailyNoteHeading || "")
+          .addText(t => t.setPlaceholder("## 🎧 Listening").setValue(this.plugin.settings.dailyNoteHeading || "")
             .onChange(async v => { this.plugin.settings.dailyNoteHeading = v.trim(); await this.plugin.saveSettings(); }));
       }
     }
