@@ -10,6 +10,7 @@
 - **Listening Log & Goals:** Track your annual listening goal, log spins (`+1 Spin`), rate albums on your preferred scale, note favorite tracks, and record dated listening sessions.
 - **Sidebar Cover Picker & Bulk Fetch:** Pick from up to 6 album covers via iTunes and MusicBrainz, paste a custom image URL, or fetch missing covers across your entire library in one go. Covers can be saved locally in your vault.
 - **Complete & Edit Metadata:** Edit year, genres, track/disc count, and label/source directly in the sidebar — ideal for bootlegs and incomplete imports — or safely fill empty fields online without overwriting your existing notes.
+- **CSV Import (Discogs, RateYourMusic, Tag&Rename & Excel):** Import entire music collections from comma- or semicolon-separated CSV files with automatic format detection, track-row grouping, duplicate detection (`Skip` or `Fill empty fields only`), and rating scaling.
 - **Find Album:** Search iTunes (fast & HD covers) or MusicBrainz (deep catalog & record labels), preview results, and add new album notes in seconds — or create entries manually.
 - **Lists & Challenges:** Track curated listening lists and challenges (such as Top 100 albums) directly alongside your library.
 - **Local-First & Bilingual YAML:** Works seamlessly with standard Markdown notes and supports both English and Swedish frontmatter keys.
@@ -55,3 +56,9 @@ Open **Settings → SpinDeck** to customize:
 - **[ReadDeck](https://github.com/fjordor-dev/readdeck)** — Book library & reading tracker
 - **[WatchDeck](https://github.com/fjordor-dev/watchdeck)** — Movie & TV tracker
 - **[SpinDeck](https://github.com/fjordor-dev/spindeck)** — Music album library & listening log
+
+## Support
+
+If you find SpinDeck useful, you can support its development here:
+
+[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/fjordor)

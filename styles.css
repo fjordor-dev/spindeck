@@ -191,3 +191,28 @@ body.is-mobile .sd-root select {
 .sd-meta-editor > summary { padding: 8px 10px; font-size: 0.84em; font-weight: 600; cursor: pointer; color: var(--text-muted); user-select: none; }
 .sd-meta-editor[open] > summary { border-bottom: 1px solid var(--background-modifier-border); color: var(--text-normal); }
 .sd-meta-editor-body { padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+
+/* CSV Import Modal */
+.sd-header-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sd-csv-modal { width: min(680px, 92vw); }
+.sd-csv-sub { color: var(--text-muted); font-size: 0.9em; margin-top: 0; }
+.sd-csv-file-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0; padding: 10px; border-radius: 8px; border: 1px dashed var(--background-modifier-border); background: var(--background-secondary); }
+.sd-csv-filename { font-size: 0.85em; color: var(--text-muted); }
+.sd-csv-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.sd-csv-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.88em; }
+.sd-csv-field label { color: var(--text-muted); font-size: 0.9em; }
+.sd-csv-field select { width: 100%; }
+.sd-csv-check { justify-content: flex-end; }
+.sd-csv-check label { display: flex; align-items: center; gap: 6px; color: var(--text-normal); cursor: pointer; }
+.sd-csv-stats { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.sd-csv-pill { padding: 3px 9px; border-radius: 999px; font-size: 0.82em; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); }
+.sd-csv-pill-new { border-color: var(--interactive-accent); color: var(--interactive-accent); font-weight: 600; }
+.sd-csv-preview-wrap { max-height: 240px; overflow: auto; border: 1px solid var(--background-modifier-border); border-radius: 8px; }
+.sd-csv-table { width: 100%; border-collapse: collapse; font-size: 0.84em; }
+.sd-csv-table th, .sd-csv-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--background-modifier-border); }
+.sd-csv-table th { background: var(--background-secondary); font-weight: 600; position: sticky; top: 0; }
+.sd-csv-new { color: var(--interactive-accent); font-weight: 600; }
+.sd-csv-exists { color: var(--text-muted); }
+.sd-csv-more { font-size: 0.8em; color: var(--text-muted); margin-top: 6px; }
+.sd-csv-warn { color: var(--text-error); font-size: 0.9em; }
+.sd-csv-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

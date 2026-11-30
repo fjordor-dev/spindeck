@@ -1,4 +1,4 @@
-const { Plugin, PluginSettingTab, Setting, ItemView, Notice, Platform, TFile, requestUrl } = require("obsidian");
+const { Plugin, PluginSettingTab, Setting, ItemView, Modal, Notice, Platform, TFile, requestUrl } = require("obsidian");
 
 const VIEW_TYPE_SPINDECK = "spindeck-view";
 
@@ -696,27 +696,64 @@ class SpinDeckPlugin extends Plugin {
     }
   }
 
+  async sdResizeCoverBuffer(arrayBuffer, maxDim = 300, quality = 0.82) {
+    try {
+      const blob = new Blob([arrayBuffer]);
+      const imgUrl = URL.createObjectURL(blob);
+      try {
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = reject;
+          el.src = imgUrl;
+        });
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (!w || !h) return { buffer: arrayBuffer, ext: "jpg" };
+        const scale = Math.min(1, maxDim / Math.max(w, h));
+        const tw = Math.max(1, Math.round(w * scale));
+        const th = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = tw;
+        canvas.height = th;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, tw, th);
+        ctx.drawImage(img, 0, 0, tw, th);
+        const outBlob = await new Promise(res => canvas.toBlob(res, "image/jpeg", quality));
+        if (!outBlob) return { buffer: arrayBuffer, ext: "jpg" };
+        return { buffer: await outBlob.arrayBuffer(), ext: "jpg" };
+      } finally {
+        URL.revokeObjectURL(imgUrl);
+      }
+    } catch (e) {
+      return { buffer: arrayBuffer, ext: "jpg" };
+    }
+  }
+
   async downloadCoverLocally(url, artist, album, overwrite = false) {
     if (!url) return "";
     try {
-      const res = await requestUrl({ url, method: "GET" });
-      if (!res || !res.arrayBuffer || res.arrayBuffer.byteLength < 1000 || res.arrayBuffer.byteLength > 3 * 1024 * 1024) {
+      const res = await requestUrl({
+        url,
+        method: "GET",
+        headers: { "User-Agent": "SpinDeckObsidianPlugin/0.2.0 (https://github.com/fjordor-dev/spindeck)" },
+        throw: false
+      });
+      if (!res || res.status >= 400 || !res.arrayBuffer || res.arrayBuffer.byteLength < 500 || res.arrayBuffer.byteLength > 10 * 1024 * 1024) {
+        console.warn("SpinDeck: cover download bad response:", res?.status, url);
         return "";
       }
-      const bytes = new Uint8Array(res.arrayBuffer);
-      let ext = "jpg";
-      if (bytes[0] === 0x89 && bytes[1] === 0x50) ext = "png";
-      else if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[8] === 0x57) ext = "webp";
-
+      const { buffer, ext } = await this.sdResizeCoverBuffer(res.arrayBuffer, 300, 0.82);
       const folder = (this.settings.coversFolder || "Attachments/Covers").replace(/^\/+|\/+$/g, "");
       await ensureVaultFolder(this.app, folder);
       const fname = `${sanitizeFilename(artist)} - ${sanitizeFilename(album)}.${ext}`;
       const fullPath = `${folder}/${fname}`;
       const existing = this.app.vault.getAbstractFileByPath(fullPath);
       if (!existing) {
-        await this.app.vault.createBinary(fullPath, res.arrayBuffer);
+        await this.app.vault.createBinary(fullPath, buffer);
       } else if (overwrite && existing instanceof TFile) {
-        await this.app.vault.modifyBinary(existing, res.arrayBuffer);
+        await this.app.vault.modifyBinary(existing, buffer);
       }
       return `[[${fname}]]`;
     } catch (e) {
@@ -739,28 +776,85 @@ class SpinDeckPlugin extends Plugin {
     return coverVal;
   }
 
-  async searchCoverCandidates(query, limit = 6) {
+  async searchCoverCandidates(query, limit = 6, artist = "", album = "") {
     const q = String(query || "").trim();
-    if (!q) return [];
-    const out = [];
+    if (!q && !album) return [];
+    const results = [];
     const seen = new Set();
-    const pushUnique = (items) => {
-      for (const r of items) {
-        if (!r.coverUrl || seen.has(r.coverUrl)) continue;
-        seen.add(r.coverUrl);
-        out.push(r);
-        if (out.length >= limit) break;
-      }
+    const pushUnique = (item) => {
+      if (!item || !item.coverUrl || seen.has(item.coverUrl)) return;
+      seen.add(item.coverUrl);
+      results.push(item);
     };
+
+    const aLow = (artist || "").trim().toLowerCase();
+    const albLow = (album || "").trim().toLowerCase();
+
+    // 1. MusicBrainz release-group -> Cover Art Archive F?RST (b?st p? exakt artist+album & bootlegs)
     try {
-      pushUnique(await this.searchItunes(q));
+      const cleanAlb = (album || "").replace(/"/g, "").trim();
+      const cleanArt = (artist || "").replace(/"/g, "").trim();
+      const mbTerm = (cleanArt && cleanAlb)
+        ? `releasegroup:(${cleanAlb}) AND artist:"${cleanArt}"`
+        : q;
+      const mbUrl = `https://musicbrainz.org/ws/2/release-group/?query=${encodeURIComponent(mbTerm)}&fmt=json&limit=8`;
+      const mbRes = await requestUrl({
+        url: mbUrl,
+        method: "GET",
+        headers: { "User-Agent": "SpinDeckObsidianPlugin/0.2.0 (https://github.com/fjordor-dev/spindeck)" },
+        throw: false
+      });
+      const mbData = (mbRes && mbRes.status < 400) ? (mbRes.json || JSON.parse(mbRes.text || "{}")) : {};
+      for (const rg of (mbData["release-groups"] || [])) {
+        if (results.length >= Math.min(limit, 4)) break;
+        if (!rg.id) continue;
+        const rArtist = (rg["artist-credit"] || []).map(ac => ac.name || ac.artist?.name || "").join("").trim() || artist || "";
+        const rAlbum = rg.title || album || "";
+        pushUnique({
+          source: "Cover Art Archive",
+          artist: rArtist,
+          album: rAlbum,
+          coverUrl: `https://coverartarchive.org/release-group/${rg.id}/front-250`
+        });
+      }
     } catch (e) {}
-    if (out.length < limit) {
-      try {
-        pushUnique(await this.searchMusicBrainz(q));
-      } catch (e) {}
-    }
-    return out;
+
+    // 2. iTunes som komplement ? kr?ver artist-match n?r artist ?r k?nd
+    try {
+      const itTerm = (artist && album) ? `${artist} ${album}` : q;
+      const itUrl = `https://itunes.apple.com/search?term=${encodeURIComponent(itTerm)}&entity=album&limit=20`;
+      const itRes = await requestUrl({ url: itUrl, method: "GET", throw: false });
+      const itData = (itRes && itRes.status < 400) ? (itRes.json || JSON.parse(itRes.text || "{}")) : {};
+      const scored = (itData.results || [])
+        .filter(r => {
+          if (!aLow) return true;
+          const ra = (r.artistName || "").toLowerCase();
+          return ra.includes(aLow) || aLow.includes(ra);
+        })
+        .map(r => {
+          const rt = (r.collectionName || "").toLowerCase();
+          let score = 0;
+          if (albLow && rt === albLow) score += 10;
+          else if (albLow && rt.includes(albLow)) score += 6;
+          if (/tribute|karaoke|string quartet|lullaby|instrumental/i.test(rt)) score -= 8;
+          return { r, score };
+        })
+        .sort((x, y) => y.score - x.score);
+
+      for (const { r } of scored) {
+        if (results.length >= limit) break;
+        const cover = (r.artworkUrl100 || "").replace(/100x100bb/i, "300x300bb");
+        if (!cover) continue;
+        pushUnique({
+          source: "iTunes",
+          artist: r.artistName || "",
+          album: r.collectionName || "",
+          coverUrl: cover
+        });
+      }
+    } catch (e) {}
+
+    return results.slice(0, limit);
   }
 
   buildAlbumNoteContent(item, coverVal) {
@@ -881,7 +975,7 @@ ${coverEmbed}## 🎧 Listening Log
     const res = await requestUrl({ url, method: "GET" });
     const data = res.json || JSON.parse(res.text || "{}");
     return (data.results || []).map(r => {
-      const cover = (r.artworkUrl100 || "").replace(/100x100bb/i, "600x600bb");
+      const cover = (r.artworkUrl100 || "").replace(/100x100bb/i, "300x300bb");
       const year = r.releaseDate ? String(r.releaseDate).slice(0, 4) : "";
       return {
         source: "iTunes",
@@ -926,7 +1020,7 @@ ${coverEmbed}## 🎧 Listening Log
         tracks,
         discs,
         label,
-        coverUrl: r.id ? `https://coverartarchive.org/release/${r.id}/front-500` : ""
+        coverUrl: r.id ? `https://coverartarchive.org/release/${r.id}/front-250` : ""
       });
     }
     return out;
@@ -1713,13 +1807,13 @@ class SpinDeckView extends ItemView {
     }
   }
 
-  async runSidebarCoverSearch() {
+  async runSidebarCoverSearch(artist = '', album = '') {
     const q = (this.coverPickerQuery || "").trim();
     if (!q) return;
     this.coverPickerLoading = true;
     this.render();
     try {
-      this.coverPickerResults = await this.plugin.searchCoverCandidates(q, 6);
+      const useExact = artist && album && q.toLowerCase() === `${artist} ${album}`.trim().toLowerCase(); this.coverPickerResults = await this.plugin.searchCoverCandidates(q, 6, useExact ? artist : '', useExact ? album : '');
     } catch (e) {
       console.error("SpinDeck cover search failed:", e);
       this.coverPickerResults = [];
@@ -1743,7 +1837,7 @@ class SpinDeckView extends ItemView {
       const a = targets[i];
       try {
         const query = `${a.artist} ${a.album}`.trim();
-        const candidates = await this.plugin.searchCoverCandidates(query, 3);
+        const candidates = await this.plugin.searchCoverCandidates(query, 4, a.artist, a.album);
         const aLow = a.album.toLowerCase();
         const best = candidates.find(c => (c.album || "").toLowerCase().includes(aLow)) || candidates[0];
         if (best && best.coverUrl) {
@@ -1836,7 +1930,7 @@ class SpinDeckView extends ItemView {
           this.coverPickerOpen = !this.coverPickerOpen;
           if (this.coverPickerOpen && !this.coverPickerResults.length) {
             this.coverPickerQuery = `${album.artist} ${album.album}`.trim();
-            await this.runSidebarCoverSearch();
+            await this.runSidebarCoverSearch(album.artist, album.album);
           } else {
             this.render();
           }
@@ -1879,9 +1973,9 @@ class SpinDeckView extends ItemView {
         attr: { type: "text", placeholder: "Artist & album...", value: this.coverPickerQuery }
       });
       qInp.oninput = (e) => { this.coverPickerQuery = e.target.value; };
-      qInp.onkeydown = (e) => { if (e.key === "Enter") this.runSidebarCoverSearch(); };
+      qInp.onkeydown = (e) => { if (e.key === "Enter") this.runSidebarCoverSearch(album.artist, album.album); };
       const qBtn = searchRow.createEl("button", { cls: "sd-btn sd-btn-accent", text: this.coverPickerLoading ? "..." : "Search" });
-      qBtn.onclick = () => this.runSidebarCoverSearch();
+      qBtn.onclick = () => this.runSidebarCoverSearch(album.artist, album.album);
 
       if (this.coverPickerLoading) {
         picker.createDiv({ cls: "sd-goal-stats", text: "Searching covers..." });
@@ -2147,7 +2241,12 @@ class SpinDeckView extends ItemView {
     const header = main.createDiv({ cls: "sd-header-row" });
     header.createEl("h2", { text: "Find Album" });
 
-    const manualBtn = header.createEl("button", { cls: "sd-btn", text: "✏️ Create manually" });
+    const headerActions = header.createDiv({ cls: "sd-header-actions" });
+    const importBtn = headerActions.createEl("button", { cls: "sd-btn", text: "📥 Import CSV" });
+    importBtn.onclick = () => {
+      new SpinDeckCsvImportModal(this.app, this.plugin, () => this.render()).open();
+    };
+    const manualBtn = headerActions.createEl("button", { cls: "sd-btn", text: "✏️ Create manually" });
     manualBtn.onclick = () => {
       this.pendingItem = {
         artist: "",
@@ -2359,6 +2458,446 @@ class SpinDeckView extends ItemView {
       if (created) this.selectedAlbumPath = created.path;
       this.render();
     };
+  }
+}
+
+
+function sdDetectDelimiter(text) {
+  const firstLine = (text.replace(/^\uFEFF/, "").split(/\r?\n/)[0] || "");
+  let inQuotes = false;
+  const counts = { ",": 0, ";": 0, "\t": 0 };
+  for (let i = 0; i < firstLine.length; i++) {
+    const ch = firstLine[i];
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && counts[ch] !== undefined) counts[ch]++;
+  }
+  if (counts[";"] > counts[","] && counts[";"] >= counts["\t"]) return ";";
+  if (counts["\t"] > counts[","] && counts["\t"] > counts[";"]) return "\t";
+  return ",";
+}
+
+function sdParseCsv(text) {
+  const clean = String(text || "").replace(/^\uFEFF/, "");
+  const delim = sdDetectDelimiter(clean);
+  const rows = [];
+  let row = [];
+  let field = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const next = clean[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        field += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        field += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delim) {
+        row.push(field.trim());
+        field = "";
+      } else if (ch === "\r" && next === "\n") {
+        row.push(field.trim());
+        if (row.some(c => c !== "")) rows.push(row);
+        row = [];
+        field = "";
+        i++;
+      } else if (ch === "\n" || ch === "\r") {
+        row.push(field.trim());
+        if (row.some(c => c !== "")) rows.push(row);
+        row = [];
+        field = "";
+      } else {
+        field += ch;
+      }
+    }
+  }
+  if (field !== "" || row.length > 0) {
+    row.push(field.trim());
+    if (row.some(c => c !== "")) rows.push(row);
+  }
+  if (rows.length < 2) return { headers: [], records: [], delimiter: delim };
+  const headers = rows[0].map(h => h.replace(/^\uFEFF/, "").trim());
+  const records = rows.slice(1).map(r => {
+    const obj = {};
+    headers.forEach((h, idx) => { obj[h.toLowerCase()] = (r[idx] || "").trim(); });
+    return obj;
+  });
+  return { headers, records, delimiter: delim };
+}
+
+function sdNormalizeFormat(raw, fallback) {
+  const s = String(raw || "").trim();
+  if (!s) return fallback || "";
+  const low = s.toLowerCase();
+  if (/flac/.test(low)) return "FLAC";
+  if (/mp3|mpeg/.test(low)) return "MP3";
+  if (/m4a|aac|alac/.test(low)) return "M4A";
+  if (/wav|aiff/.test(low)) return "WAV";
+  if (/vinyl|\blp\b|12"|7"|10"/.test(low)) return "Vinyl";
+  if (/\bcd\b|compact disc|sacd/.test(low)) return "CD";
+  if (/cassette|tape|\bmc\b/.test(low)) return "Cassette";
+  if (/bootleg|unofficial/.test(low)) return "Bootleg";
+  if (/digital|file|download|web/.test(low)) return "Digital";
+  return s.split(",")[0].trim();
+}
+
+function sdCleanDiscogsArtist(name) {
+  return String(name || "").replace(/\s+\(\d+\)$/, "").trim();
+}
+
+function sdExtractYear(raw) {
+  const m = String(raw || "").match(/(19|20)\d{2}/);
+  return m ? m[0] : "";
+}
+
+function sdMapCsvRecords(headers, records, opts) {
+  const hSet = new Set(headers.map(h => h.toLowerCase()));
+  let source = "Generic / Tag&Rename / MediaMonkey";
+  if (hSet.has("catalog#") || hSet.has("release_id") || hSet.has("collectionfolder")) {
+    source = "Discogs";
+  } else if (hSet.has("rym album") || (hSet.has("first name") && hSet.has("last name") && hSet.has("release_date"))) {
+    source = "RateYourMusic";
+  }
+
+  const pick = (rec, keys) => {
+    for (const k of keys) {
+      if (rec[k] !== undefined && rec[k] !== "") return rec[k];
+    }
+    return "";
+  };
+
+  const grouped = new Map();
+  for (const rec of records) {
+    let artist = pick(rec, ["album artist", "albumartist", "artist", "band", "performer"]);
+    if (!artist && (rec["first name"] || rec["last name"])) {
+      artist = [rec["first name"], rec["last name"]].filter(Boolean).join(" ").trim();
+    }
+    if (source === "Discogs") artist = sdCleanDiscogsArtist(artist);
+
+    let album = pick(rec, ["album", "title", "release", "album title", "albumtitle"]);
+    if (!artist && !album) continue;
+    if (!artist) artist = "Unknown Artist";
+    if (!album) continue;
+
+    const key = `${artist.toLowerCase()}||${album.toLowerCase()}`;
+    const year = sdExtractYear(pick(rec, ["year", "released", "release_date", "release date", "date", "original year", "?r"]));
+    const genre = pick(rec, ["genre", "genres", "style", "styles"]);
+    const format = sdNormalizeFormat(pick(rec, ["format", "codec", "media", "extension", "file type", "type"]), opts.defaultFormat);
+    const label = pick(rec, ["label", "publisher", "record label", "source", "skivbolag"]);
+    const rawTracks = pick(rec, ["tracks", "track count", "total tracks", "totaltracks", "sp?r"]);
+    const rawDiscs = pick(rec, ["discs", "disc count", "total discs", "totaldiscs", "skivor"]);
+    const rawRating = pick(rec, ["rating", "betyg", "score"]);
+    const status = pick(rec, ["status", "listening status"]) || opts.defaultStatus || "";
+    const notes = pick(rec, ["notes", "collection notes", "comment", "comments", "review"]);
+    const favRaw = pick(rec, ["favorite", "favourite", "fav"]).toLowerCase();
+    const favorite = ["true", "yes", "1", "x", "ja"].includes(favRaw);
+
+    let rating = "";
+    if (rawRating && !isNaN(Number(rawRating)) && Number(rawRating) > 0) {
+      let num = Number(rawRating);
+      if (opts.scaleRatings && (source === "Discogs" || source === "RateYourMusic")) {
+        const srcMax = source === "RateYourMusic" ? 10 : 5;
+        const targetMax = Number(opts.ratingScale || 5);
+        if (num <= srcMax && targetMax !== srcMax) {
+          num = Math.round((num / srcMax) * targetMax * 2) / 2;
+        }
+      }
+      rating = num;
+    }
+
+    if (grouped.has(key)) {
+      const ex = grouped.get(key);
+      ex._rowCount += 1;
+      if (!ex.year && year) ex.year = year;
+      if (!ex.genre && genre) ex.genre = genre;
+      if (!ex.label && label) ex.label = label;
+      if (!ex.format && format) ex.format = format;
+      if (!ex.rating && rating) ex.rating = rating;
+      if (!ex.notes && notes) ex.notes = notes;
+      if (favorite) ex.favorite = true;
+    } else {
+      grouped.set(key, {
+        artist,
+        album,
+        year,
+        genre,
+        format,
+        label,
+        tracks: rawTracks ? parseInt(rawTracks, 10) || "" : "",
+        discs: rawDiscs ? parseInt(rawDiscs, 10) || 1 : 1,
+        rating,
+        status,
+        favorite,
+        notes,
+        coverUrl: "",
+        saveCoverLocal: false,
+        _rowCount: 1
+      });
+    }
+  }
+
+  const items = Array.from(grouped.values()).map(it => {
+    if (!it.tracks && it._rowCount > 1) it.tracks = it._rowCount;
+    return it;
+  });
+
+  return { source, items };
+}
+
+class SpinDeckCsvImportModal extends Modal {
+  constructor(app, plugin, onDone) {
+    super(app);
+    this.plugin = plugin;
+    this.onDone = onDone;
+    this.rawText = "";
+    this.fileName = "";
+    this.duplicateMode = "skip";
+    this.defaultFormat = plugin.settings.defaultFormat || "FLAC";
+    this.defaultStatus = "";
+    this.scaleRatings = true;
+    this.parsed = null;
+    this.importing = false;
+  }
+
+  onOpen() {
+    this.modalEl.addClass("sd-csv-modal");
+    this.render();
+  }
+
+  onClose() {
+    this.contentEl.empty();
+  }
+
+  reparse() {
+    if (!this.rawText) {
+      this.parsed = null;
+      return;
+    }
+    const { headers, records } = sdParseCsv(this.rawText);
+    const mapped = sdMapCsvRecords(headers, records, {
+      defaultFormat: this.defaultFormat,
+      defaultStatus: this.defaultStatus,
+      scaleRatings: this.scaleRatings,
+      ratingScale: this.plugin.settings.ratingScale || 5
+    });
+    const libMap = new Map();
+    for (const a of (this.plugin.getAlbums() || [])) {
+      const k = `${String(a.artist || "").trim().toLowerCase()}||${String(a.album || "").trim().toLowerCase()}`;
+      if (a.file) libMap.set(k, a.file);
+    }
+    let existingCount = 0;
+    const enriched = mapped.items.map(it => {
+      const targetPath = this.plugin.getTargetNotePath(it);
+      const k = `${it.artist.trim().toLowerCase()}||${it.album.trim().toLowerCase()}`;
+      const existingFile = libMap.get(k) || (this.app.vault.getAbstractFileByPath(targetPath) instanceof TFile ? this.app.vault.getAbstractFileByPath(targetPath) : null);
+      const exists = Boolean(existingFile);
+      if (exists) existingCount++;
+      return { ...it, _targetPath: targetPath, _existingFile: existingFile, _exists: exists };
+    });
+    this.parsed = {
+      source: mapped.source,
+      totalRows: records.length,
+      items: enriched,
+      existingCount,
+      newCount: enriched.length - existingCount
+    };
+  }
+
+  render() {
+    const { contentEl } = this;
+    contentEl.empty();
+    contentEl.createEl("h2", { text: "📥 Import Albums from CSV" });
+    contentEl.createEl("p", {
+      cls: "sd-csv-sub",
+      text: "Supports Discogs, RateYourMusic, Tag&Rename, MediaMonkey, and generic CSV/Excel exports (comma or semicolon separated)."
+    });
+
+    // File input
+    const fileRow = contentEl.createDiv({ cls: "sd-csv-file-row" });
+    const fileInput = fileRow.createEl("input", {
+      cls: "sd-csv-file-input",
+      attr: { type: "file", accept: ".csv,.tsv,.txt,text/csv" }
+    });
+    fileInput.onchange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      this.fileName = file.name;
+      this.rawText = await file.text();
+      this.reparse();
+      this.render();
+    };
+    if (this.fileName) {
+      fileRow.createSpan({ cls: "sd-csv-filename", text: `Loaded: ${this.fileName}` });
+    }
+
+    // Options grid
+    const opts = contentEl.createDiv({ cls: "sd-csv-opts" });
+
+    const fmtWrap = opts.createDiv({ cls: "sd-csv-field" });
+    fmtWrap.createEl("label", { text: "Default format (when missing)" });
+    const fmtSel = fmtWrap.createEl("select");
+    ["FLAC", "MP3", "Vinyl", "CD", "Cassette", "Bootleg", "Digital", ""].forEach(v => {
+      const o = fmtSel.createEl("option", { value: v, text: v || "— None —" });
+      if (v === this.defaultFormat) o.selected = true;
+    });
+    fmtSel.onchange = () => { this.defaultFormat = fmtSel.value; this.reparse(); this.render(); };
+
+    const stWrap = opts.createDiv({ cls: "sd-csv-field" });
+    stWrap.createEl("label", { text: "Default status (when missing)" });
+    const stSel = stWrap.createEl("select");
+    const statusOpts = ["", "Listened", "To Listen", "In Rotation", "Wishlist"];
+    statusOpts.forEach(v => {
+      const o = stSel.createEl("option", { value: v, text: v || "— None (empty) —" });
+      if (v === this.defaultStatus) o.selected = true;
+    });
+    stSel.onchange = () => { this.defaultStatus = stSel.value; this.reparse(); this.render(); };
+
+    const dupWrap = opts.createDiv({ cls: "sd-csv-field" });
+    dupWrap.createEl("label", { text: "If album note already exists" });
+    const dupSel = dupWrap.createEl("select");
+    [
+      { v: "skip", t: "Skip existing (safe)" },
+      { v: "fill", t: "Fill empty fields only" }
+    ].forEach(item => {
+      const o = dupSel.createEl("option", { value: item.v, text: item.t });
+      if (item.v === this.duplicateMode) o.selected = true;
+    });
+    dupSel.onchange = () => { this.duplicateMode = dupSel.value; };
+
+    const scaleWrap = opts.createDiv({ cls: "sd-csv-field sd-csv-check" });
+    const scaleLbl = scaleWrap.createEl("label");
+    const scaleChk = scaleLbl.createEl("input", { attr: { type: "checkbox" } });
+    scaleChk.checked = this.scaleRatings;
+    scaleChk.onchange = () => { this.scaleRatings = scaleChk.checked; this.reparse(); this.render(); };
+    scaleLbl.appendText(" Scale Discogs/RYM ratings to my rating scale");
+
+    // Preview & stats
+    if (this.parsed) {
+      const p = this.parsed;
+      const stats = contentEl.createDiv({ cls: "sd-csv-stats" });
+      stats.createSpan({ cls: "sd-csv-pill", text: `Format: ${p.source}` });
+      stats.createSpan({ cls: "sd-csv-pill", text: `Rows: ${p.totalRows}` });
+      stats.createSpan({ cls: "sd-csv-pill sd-csv-pill-new", text: `New albums: ${p.newCount}` });
+      stats.createSpan({ cls: "sd-csv-pill", text: `Already in vault: ${p.existingCount}` });
+
+      if (p.items.length === 0) {
+        contentEl.createEl("p", { cls: "sd-csv-warn", text: "No valid albums found. Make sure the CSV has Artist and Album/Title columns." });
+      } else {
+        const previewWrap = contentEl.createDiv({ cls: "sd-csv-preview-wrap" });
+        const table = previewWrap.createEl("table", { cls: "sd-csv-table" });
+        const thead = table.createEl("thead").createEl("tr");
+        ["Artist", "Album", "Year", "Format", "Status"].forEach(h => thead.createEl("th", { text: h }));
+        const tbody = table.createEl("tbody");
+        p.items.slice(0, 8).forEach(it => {
+          const tr = tbody.createEl("tr");
+          tr.createEl("td", { text: it.artist });
+          tr.createEl("td", { text: it.album });
+          tr.createEl("td", { text: it.year || "—" });
+          tr.createEl("td", { text: it.format || "—" });
+          tr.createEl("td", {
+            cls: it._exists ? "sd-csv-exists" : "sd-csv-new",
+            text: it._exists ? "Exists" : "New"
+          });
+        });
+        if (p.items.length > 8) {
+          contentEl.createEl("div", {
+            cls: "sd-csv-more",
+            text: `Showing first 8 of ${p.items.length} unique albums.`
+          });
+        }
+      }
+    }
+
+    // Action buttons
+    const footer = contentEl.createDiv({ cls: "sd-csv-footer" });
+    const cancelBtn = footer.createEl("button", { cls: "sd-btn", text: "Cancel" });
+    cancelBtn.onclick = () => this.close();
+
+    const canImport = Boolean(this.parsed && this.parsed.items.length > 0 && !this.importing);
+    const label = this.importing
+      ? "Importing..."
+      : (this.parsed ? `Import ${this.duplicateMode === "fill" ? this.parsed.items.length : this.parsed.newCount} album(s)` : "Import");
+    const runBtn = footer.createEl("button", { cls: "sd-btn mod-cta", text: label });
+    runBtn.disabled = !canImport;
+    runBtn.onclick = () => this.runImport(runBtn);
+  }
+
+  async runImport(runBtn) {
+    if (!this.parsed || this.importing) return;
+    this.importing = true;
+    runBtn.disabled = true;
+
+    let createdCount = 0;
+    let updatedCount = 0;
+    let skippedCount = 0;
+    const items = this.parsed.items;
+
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      runBtn.textContent = `Importing ${i + 1} / ${items.length}...`;
+      const fullPath = it._targetPath;
+      const existing = this.app.vault.getAbstractFileByPath(fullPath);
+
+      if (existing instanceof TFile) {
+        if (this.duplicateMode === "fill") {
+          let changed = false;
+          await this.app.fileManager.processFrontMatter(existing, (fm) => {
+            const isSv = ("?r" in fm || "betyg" in fm || "skivbolag" in fm);
+            const setIfEmpty = (k, val) => {
+              if (val === "" || val === null || val === undefined) return;
+              if (fm[k] === undefined || fm[k] === null || fm[k] === "") {
+                fm[k] = val;
+                changed = true;
+              }
+            };
+            setIfEmpty(isSv ? "?r" : "year", it.year ? Number(it.year) || it.year : "");
+            setIfEmpty("genre", it.genre);
+            setIfEmpty("format", it.format);
+            setIfEmpty(isSv ? "skivbolag" : "label", it.label);
+            setIfEmpty(isSv ? "sp?r" : "tracks", it.tracks);
+            setIfEmpty(isSv ? "skivor" : "discs", it.discs > 1 ? it.discs : "");
+            setIfEmpty(isSv ? "betyg" : "rating", it.rating);
+            setIfEmpty("status", it.status);
+            if (it.favorite && !fm.favorite) { fm.favorite = true; changed = true; }
+          });
+          if (changed) updatedCount++;
+          else skippedCount++;
+        } else {
+          skippedCount++;
+        }
+        continue;
+      }
+
+      const parentDir = fullPath.includes("/") ? fullPath.slice(0, fullPath.lastIndexOf("/")) : "";
+      if (parentDir) await ensureVaultFolder(this.app, parentDir);
+      const md = this.plugin.buildAlbumNoteContent(it, "");
+      const created = await this.app.vault.create(fullPath, md);
+
+      if (it.rating || it.status || it.favorite) {
+        await this.app.fileManager.processFrontMatter(created, (fm) => {
+          const isSv = ("?r" in fm || "betyg" in fm || "skivbolag" in fm);
+          if (it.rating && !fm[isSv ? "betyg" : "rating"]) fm[isSv ? "betyg" : "rating"] = it.rating;
+          if (it.status && !fm.status) fm.status = it.status;
+          if (it.favorite) fm.favorite = true;
+        });
+      }
+      if (it.notes) {
+        await this.app.vault.append(created, `\n## Notes\n${it.notes}\n`);
+      }
+      createdCount++;
+    }
+
+    new Notice(`SpinDeck CSV import done: ${createdCount} added, ${updatedCount} updated, ${skippedCount} skipped.`);
+    this.importing = false;
+    this.close();
+    if (this.onDone) this.onDone();
   }
 }
 
