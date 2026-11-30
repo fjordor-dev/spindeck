@@ -696,7 +696,7 @@ class SpinDeckPlugin extends Plugin {
     }
   }
 
-  async sdResizeCoverBuffer(arrayBuffer, maxDim = 300, quality = 0.82) {
+  async sdResizeCoverBuffer(arrayBuffer, maxDim = 300, quality = 0.82, maxBytes = 50 * 1024) {
     try {
       const blob = new Blob([arrayBuffer]);
       const imgUrl = URL.createObjectURL(blob);
@@ -710,17 +710,33 @@ class SpinDeckPlugin extends Plugin {
         const w = img.naturalWidth || img.width || 0;
         const h = img.naturalHeight || img.height || 0;
         if (!w || !h) return { buffer: arrayBuffer, ext: "jpg" };
+
         const scale = Math.min(1, maxDim / Math.max(w, h));
-        const tw = Math.max(1, Math.round(w * scale));
-        const th = Math.max(1, Math.round(h * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = tw;
-        canvas.height = th;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, tw, th);
-        ctx.drawImage(img, 0, 0, tw, th);
-        const outBlob = await new Promise(res => canvas.toBlob(res, "image/jpeg", quality));
+        let tw = Math.max(1, Math.round(w * scale));
+        let th = Math.max(1, Math.round(h * scale));
+
+        const renderBlob = async (cw, ch, q) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = cw;
+          canvas.height = ch;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, cw, ch);
+          ctx.drawImage(img, 0, 0, cw, ch);
+          return await new Promise(res => canvas.toBlob(res, "image/jpeg", q));
+        };
+
+        let q = quality;
+        let outBlob = await renderBlob(tw, th, q);
+        while (outBlob && outBlob.size > maxBytes && q > 0.26) {
+          q = Math.max(0.25, Number((q - 0.08).toFixed(2)));
+          outBlob = await renderBlob(tw, th, q);
+        }
+        while (outBlob && outBlob.size > maxBytes && Math.max(tw, th) > 180) {
+          tw = Math.max(1, Math.round(tw * 0.85));
+          th = Math.max(1, Math.round(th * 0.85));
+          outBlob = await renderBlob(tw, th, q);
+        }
         if (!outBlob) return { buffer: arrayBuffer, ext: "jpg" };
         return { buffer: await outBlob.arrayBuffer(), ext: "jpg" };
       } finally {
