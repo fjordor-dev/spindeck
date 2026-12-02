@@ -67,10 +67,10 @@ If you find SpinDeck useful, you can support its development here:
 
 ## Part of the Deck Suite
 
-A collection of local-first visual library plugins for Obsidian ? vibe-coded with AI assistance.
+A collection of local-first visual library plugins for Obsidian — vibe-coded with AI assistance.
 
-- **[ReadDeck](https://github.com/fjordor-dev/readdeck)** ? Visual book library & built-in EPUB reader
-- **[WatchDeck](https://github.com/fjordor-dev/watchdeck)** ? Visual movie & TV series library
-- **[SpinDeck](https://github.com/fjordor-dev/spindeck)** ? Visual music library & listening log
-- **[RecipeDeck](https://github.com/fjordor-dev/recipedeck)** ? Visual recipe library & kitchen companion
-- **[PlantDeck](https://github.com/fjordor-dev/plantdeck)** ? Visual indoor plant library & care tracker
+- **[ReadDeck](https://github.com/fjordor-dev/readdeck)** — Visual book library & built-in EPUB reader
+- **[WatchDeck](https://github.com/fjordor-dev/watchdeck)** — Visual movie & TV series library
+- **[SpinDeck](https://github.com/fjordor-dev/spindeck)** — Visual music library & listening log
+- **[RecipeDeck](https://github.com/fjordor-dev/recipedeck)** — Visual recipe library & kitchen companion
+- **[PlantDeck](https://github.com/fjordor-dev/plantdeck)** — Visual indoor plant library & care tracker
