@@ -52,17 +52,6 @@ Open **Settings → SpinDeck** to customize:
 - **Rating scale & listening goal:** Tailor your rating system and yearly album target.
 - **Online search:** Toggle iTunes / MusicBrainz lookups on or off.
 
-## Part of the Deck Trio
-- **[ReadDeck](https://github.com/fjordor-dev/readdeck)** — Book library & reading tracker
-- **[WatchDeck](https://github.com/fjordor-dev/watchdeck)** — Movie & TV tracker
-- **[SpinDeck](https://github.com/fjordor-dev/spindeck)** — Music album library & listening log
-
-## Support
-
-If you find SpinDeck useful, you can support its development here:
-
-[![Buy Me A Coffee](https://img.shields.io/badge/Buy%20Me%20A%20Coffee-ffdd00?style=for-the-badge&logo=buy-me-a-coffee&logoColor=black)](https://buymeacoffee.com/fjordor)
-
 ---
 
 ## Part of the Deck Suite
@@ -74,3 +63,6 @@ A collection of local-first visual library plugins for Obsidian — vibe-coded w
 - **[SpinDeck](https://github.com/fjordor-dev/spindeck)** — Visual music library & listening log
 - **[RecipeDeck](https://github.com/fjordor-dev/recipedeck)** — Visual recipe library & kitchen companion
 - **[PlantDeck](https://github.com/fjordor-dev/plantdeck)** — Visual indoor plant library & care tracker
+- **[GameDeck](https://github.com/fjordor-dev/gamedeck)** — Visual video game library & play log
+- **[CollectDeck](https://github.com/fjordor-dev/collectdeck)** — Local-first collection catalog & custom database
+- **[HealthDeck](https://github.com/fjordor-dev/healthdeck)** — Local-first personal health journal & medical log
